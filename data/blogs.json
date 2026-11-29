@@ -73,20 +73,5 @@
     ],
     "published": true,
     "createdAt": "2026-11-10T09:00:00.000Z"
-  },
-  {
-    "_id": "blog_206",
-    "title": "The Evolution of Threat Hunting: AI in Modern SOC Operations",
-    "content": "As cyber threats become increasingly automated and sophisticated, security operations centers (SOCs) can no longer rely solely on static signatures and manual log inspection.\n\nArtificial Intelligence and Machine Learning models have revolutionized threat detection by baselining normal network behavior and detecting subtle telemetry deviations in real time. From spotting anomalous outbound DNS tunnels to identifying lateral credential abuse, AI-driven SIEM solutions provide analysts with actionable risk scores.\n\nBy automating repetitive triage tasks, security teams can concentrate on complex incident response and proactive adversary emulation, staying one step ahead of advanced persistent threat (APT) actors.",
-    "author": "Admin",
-    "image": "Assets/6.jpg",
-    "tags": [
-      "AI",
-      "Threat Hunting",
-      "Cyber Security",
-      "Automation"
-    ],
-    "published": true,
-    "createdAt": "2026-11-09T09:00:00.000Z"
   }
 ]
