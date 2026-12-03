@@ -4,20 +4,22 @@ const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const multer = require('multer');
-const { connectDB, getLastDbError } = require('./db');
+const { connectDB, getLastDbError, getLastDbDetails, getMongoHost } = require('./db');
 require('dotenv').config();
 
 const app = express();
 
-// Kick off initial DB connection on startup
-connectDB();
+// Kick off non-blocking DB connection on startup locally (Vercel awaits per request cleanly)
+if (!process.env.VERCEL) {
+    connectDB();
+}
 
 // Core Middleware
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
 
-// Helper for health payload
+// Helper for health payload (never leaks credentials)
 const getHealthPayload = () => {
     const dbState = mongoose.connection.readyState;
     const states = {
@@ -27,27 +29,32 @@ const getHealthPayload = () => {
         3: 'Disconnecting'
     };
     const lastError = getLastDbError();
+    const lastDetails = getLastDbDetails();
     return {
         api: 'running',
         mongoUriDefined: !!process.env.MONGO_URI,
+        mongoHost: getMongoHost(),
         databaseState: states[dbState] || 'Unknown',
         storageMode: dbState === 1 ? 'mongodb' : (process.env.VERCEL ? 'unavailable' : 'local-json'),
-        ...(dbState !== 1 && lastError ? { dbError: lastError } : {})
+        ...(dbState !== 1 && lastError ? { dbError: lastError } : {}),
+        ...(dbState !== 1 && lastDetails ? { dbDetails: lastDetails } : {})
     };
 };
 
+// Health Endpoint (always probes live on Vercel so status is never stale)
+app.get('/api/health', async (req, res) => {
+    if (process.env.VERCEL) {
+        await connectDB({ force: true });
+    }
+    res.json(getHealthPayload());
+});
+
 // Ensure DB connection is awaited before API requests on Vercel serverless cold starts
-// Locally, connectDB() already runs non-blocking at startup so offline JSON fallback responds in <2ms
 app.use('/api', async (req, res, next) => {
     if (process.env.VERCEL) {
         await connectDB();
     }
     next();
-});
-
-// Health Endpoint
-app.get('/api/health', (req, res) => {
-    res.json(getHealthPayload());
 });
 
 // API Routes
@@ -75,7 +82,9 @@ if (!process.env.VERCEL && fs.existsSync(frontendDir)) {
 
 // Root API status route (used on Vercel and when Frontend is not colocated)
 app.get('/', async (req, res) => {
-    await connectDB();
+    if (process.env.VERCEL) {
+        await connectDB({ force: true });
+    }
     res.json(getHealthPayload());
 });
 

@@ -154,7 +154,7 @@ exports.updateProject = async (req, res) => {
             const updatedProject = await Project.findByIdAndUpdate(
                 id,
                 { $set: payload },
-                { new: true, runValidators: true }
+                { returnDocument: 'after', runValidators: true }
             );
             if (!updatedProject) {
                 return res.status(404).json({ message: 'Project not found' });
