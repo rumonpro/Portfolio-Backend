@@ -1,10 +1,10 @@
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
-const mongoose = require('mongoose');
+const { isDbConnected } = require('../utils/storage');
 
 // Generate JWT
-const generateToken = (id) => {
-    return jwt.sign({ id }, process.env.JWT_SECRET || 'secret123', {
+const generateToken = (payload) => {
+    return jwt.sign(payload, process.env.JWT_SECRET || 'secret123', {
         expiresIn: '30d'
     });
 };
@@ -14,15 +14,19 @@ const generateToken = (id) => {
 // @access  Public
 const loginUser = async (req, res) => {
     try {
-        const { username, password } = req.body;
+        const { username, password } = req.body || {};
 
-        const defaultAdmin = process.env.ADMIN_USERNAME || 'Admin';
+        if (!username || typeof username !== 'string' || !username.trim() || !password || typeof password !== 'string') {
+            return res.status(400).json({ message: 'Username and password are required' });
+        }
+
+        const cleanUsername = username.trim();
+        const defaultAdmin = (process.env.ADMIN_USERNAME || 'Admin').trim();
         const defaultPass = process.env.ADMIN_PASSWORD || 'mdrumonKhan21';
 
         // Check if matching configured admin credentials
-        if (username === defaultAdmin && password === defaultPass) {
-            // If database is connected, ensure admin exists in DB
-            if (mongoose.connection.readyState === 1) {
+        if (cleanUsername === defaultAdmin && password === defaultPass) {
+            if (isDbConnected()) {
                 try {
                     let user = await User.findOne({ username: defaultAdmin });
                     if (!user) {
@@ -36,7 +40,7 @@ const loginUser = async (req, res) => {
                         _id: user._id,
                         username: user.username,
                         role: user.role,
-                        token: generateToken(user._id)
+                        token: generateToken({ id: user._id, username: user.username, role: user.role })
                     });
                 } catch (dbErr) {
                     console.warn('DB sync warning in login:', dbErr.message);
@@ -47,36 +51,61 @@ const loginUser = async (req, res) => {
                 _id: 'admin_master_id',
                 username: defaultAdmin,
                 role: 'superadmin',
-                token: generateToken('admin_master_id')
+                token: generateToken({ id: 'admin_master_id', username: defaultAdmin, role: 'superadmin' })
             });
         }
 
         // Otherwise check in MongoDB if connected
-        if (mongoose.connection.readyState === 1) {
-            const user = await User.findOne({ username });
+        if (isDbConnected()) {
+            const user = await User.findOne({ username: cleanUsername });
 
             if (user && (await user.matchPassword(password))) {
                 return res.json({
                     _id: user._id,
                     username: user.username,
                     role: user.role,
-                    token: generateToken(user._id)
+                    token: generateToken({ id: user._id, username: user.username, role: user.role })
                 });
             }
         }
 
         return res.status(401).json({ message: 'Invalid username or password' });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        return res.status(500).json({ message: error.message || 'Authentication error' });
     }
 };
 
-// @desc    Setup superadmin (One-time or protected)
+// @desc    Verify active JWT token
+// @route   GET /api/auth/me
+// @access  Private
+const getCurrentAdmin = async (req, res) => {
+    return res.json({
+        authenticated: true,
+        user: {
+            id: req.user?.id || null,
+            username: req.user?.username || 'Admin',
+            role: req.user?.role || 'superadmin'
+        }
+    });
+};
+
+// @desc    Setup superadmin (One-time initialization in MongoDB)
 // @route   POST /api/auth/setup
-// @access  Public (Should be disabled after first use)
+// @access  Public (Disabled once superadmin exists)
 const setupSuperAdmin = async (req, res) => {
     try {
-        const { username, password } = req.body;
+        const { username, password } = req.body || {};
+
+        if (!username || typeof username !== 'string' || !username.trim()) {
+            return res.status(400).json({ message: 'Username is required' });
+        }
+        if (!password || typeof password !== 'string' || password.length < 6) {
+            return res.status(400).json({ message: 'Password must be at least 6 characters long' });
+        }
+
+        if (!isDbConnected()) {
+            return res.status(503).json({ message: 'Database is not connected. Configure MongoDB before running setup.' });
+        }
 
         const userExists = await User.findOne({ role: 'superadmin' });
         if (userExists) {
@@ -84,23 +113,25 @@ const setupSuperAdmin = async (req, res) => {
         }
 
         const user = await User.create({
-            username,
+            username: username.trim(),
             password,
             role: 'superadmin'
         });
 
-        if (user) {
-            res.status(201).json({
-                message: 'Superadmin created successfully',
-                username: user.username
-            });
-        }
+        return res.status(201).json({
+            message: 'Superadmin created successfully',
+            username: user.username
+        });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        if (error.code === 11000) {
+            return res.status(400).json({ message: 'Username already exists' });
+        }
+        return res.status(500).json({ message: error.message || 'Failed to create superadmin' });
     }
 };
 
 module.exports = {
     loginUser,
+    getCurrentAdmin,
     setupSuperAdmin
 };
