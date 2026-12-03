@@ -45,7 +45,7 @@ const buildProjectPayload = (body = {}, isUpdate = false) => {
 exports.getProjects = async (req, res) => {
     try {
         if (isDbConnected()) {
-            const projects = await Project.find().sort({ createdAt: -1 });
+            const projects = await Project.find().sort({ createdAt: -1 }).lean();
             return res.json(projects);
         }
 

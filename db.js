@@ -7,7 +7,7 @@ mongoose.set('bufferCommands', false);
 let connectionPromise = null;
 let lastAttemptFailedAt = 0;
 let lastErrorMessage = null;
-const RETRY_COOLDOWN_MS = process.env.VERCEL ? 10000 : 30000;
+const RETRY_COOLDOWN_MS = process.env.VERCEL ? 10000 : 120000;
 
 const connectDB = async () => {
     if (!process.env.MONGO_URI) {
@@ -24,7 +24,7 @@ const connectDB = async () => {
     }
 
     if (!connectionPromise) {
-        const timeoutMs = process.env.VERCEL ? 8000 : 3000;
+        const timeoutMs = process.env.VERCEL ? 8000 : 1000;
         connectionPromise = mongoose.connect(process.env.MONGO_URI, {
             serverSelectionTimeoutMS: timeoutMs,
             connectTimeoutMS: timeoutMs

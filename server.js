@@ -36,9 +36,12 @@ const getHealthPayload = () => {
     };
 };
 
-// Ensure DB connection is attempted/awaited before API requests (critical for Vercel serverless cold starts)
+// Ensure DB connection is awaited before API requests on Vercel serverless cold starts
+// Locally, connectDB() already runs non-blocking at startup so offline JSON fallback responds in <2ms
 app.use('/api', async (req, res, next) => {
-    await connectDB();
+    if (process.env.VERCEL) {
+        await connectDB();
+    }
     next();
 });
 

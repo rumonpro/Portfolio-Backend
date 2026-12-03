@@ -3,6 +3,7 @@ const path = require('path');
 const mongoose = require('mongoose');
 
 const dataDir = path.join(__dirname, '../data');
+const memoryCache = new Map();
 
 const ensureDataDir = () => {
     if (!fs.existsSync(dataDir)) {
@@ -14,11 +15,21 @@ const getFilePath = (collection) => path.join(dataDir, `${collection}.json`);
 
 const readData = (collection) => {
     const file = getFilePath(collection);
-    if (!fs.existsSync(file)) return [];
+    if (!fs.existsSync(file)) {
+        memoryCache.set(collection, { mtimeMs: 0, data: [] });
+        return [];
+    }
     try {
+        const stat = fs.statSync(file);
+        const cached = memoryCache.get(collection);
+        if (cached && cached.mtimeMs === stat.mtimeMs) {
+            return [...cached.data];
+        }
         const content = fs.readFileSync(file, 'utf-8');
         const parsed = JSON.parse(content || '[]');
-        return Array.isArray(parsed) ? parsed : [];
+        const result = Array.isArray(parsed) ? parsed : [];
+        memoryCache.set(collection, { mtimeMs: stat.mtimeMs, data: result });
+        return [...result];
     } catch (err) {
         console.error(`Error reading ${collection}.json:`, err.message);
         return [];
@@ -28,7 +39,14 @@ const readData = (collection) => {
 const writeData = (collection, data) => {
     ensureDataDir();
     const file = getFilePath(collection);
-    fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf-8');
+    const list = Array.isArray(data) ? data : [];
+    fs.writeFileSync(file, JSON.stringify(list), 'utf-8');
+    try {
+        const stat = fs.statSync(file);
+        memoryCache.set(collection, { mtimeMs: stat.mtimeMs, data: list });
+    } catch (err) {
+        memoryCache.set(collection, { mtimeMs: Date.now(), data: list });
+    }
 };
 
 const isDbConnected = () => {
