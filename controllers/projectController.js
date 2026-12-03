@@ -38,6 +38,9 @@ const buildProjectPayload = (body = {}, isUpdate = false) => {
         const cleanCategory = typeof body.category === 'string' ? body.category.trim() : '';
         payload.category = cleanCategory || 'General';
     }
+    if (!isUpdate || body.subCategory !== undefined) {
+        payload.subCategory = typeof body.subCategory === 'string' ? body.subCategory.trim() : '';
+    }
 
     return payload;
 };
