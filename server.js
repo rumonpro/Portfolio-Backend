@@ -15,7 +15,50 @@ if (!process.env.VERCEL) {
 }
 
 // Core Middleware
-app.use(cors());
+const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/+$/, '');
+
+const parseAllowedOrigins = () => {
+    const raw = [process.env.CORS_ORIGIN, process.env.FRONTEND_URL]
+        .filter(Boolean)
+        .join(',');
+    if (!raw.trim()) return [];
+    return raw
+        .split(',')
+        .map(normalizeOrigin)
+        .filter(Boolean);
+};
+
+const allowedOrigins = parseAllowedOrigins();
+const allowAllOrigins = allowedOrigins.length === 0 || allowedOrigins.includes('*');
+const isLocalOrigin = (origin) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+
+const corsOptions = {
+    origin: (origin, callback) => {
+        // Allow non-browser requests (curl, server-to-server, Vercel health probes)
+        if (!origin) {
+            return callback(null, true);
+        }
+
+        const cleanOrigin = normalizeOrigin(origin);
+        if (allowAllOrigins || allowedOrigins.includes(cleanOrigin)) {
+            return callback(null, true);
+        }
+
+        if (process.env.ALLOW_LOCAL_CORS !== 'false' && isLocalOrigin(cleanOrigin)) {
+            return callback(null, true);
+        }
+
+        const corsError = new Error(`CORS blocked for origin: ${origin}`);
+        corsError.status = 403;
+        return callback(corsError);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    optionsSuccessStatus: 204
+};
+
+app.use(cors(corsOptions));
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
 
@@ -36,6 +79,8 @@ const getHealthPayload = () => {
         mongoHost: getMongoHost(),
         databaseState: states[dbState] || 'Unknown',
         storageMode: dbState === 1 ? 'mongodb' : (process.env.VERCEL ? 'unavailable' : 'local-json'),
+        corsMode: allowAllOrigins ? 'open' : 'restricted',
+        allowedOriginsCount: allowAllOrigins ? 0 : allowedOrigins.length,
         ...(dbState !== 1 && lastError ? { dbError: lastError } : {}),
         ...(dbState !== 1 && lastDetails ? { dbDetails: lastDetails } : {})
     };
@@ -75,8 +120,11 @@ if (fs.existsSync(uploadsDir)) {
     app.use('/uploads', express.static(uploadsDir));
 }
 
-const frontendDir = path.join(__dirname, '../Frontend');
-if (!process.env.VERCEL && fs.existsSync(frontendDir)) {
+const frontendDir = [
+    path.join(__dirname, '../Portfolio-Frontend'),
+    path.join(__dirname, '../Frontend')
+].find((dir) => fs.existsSync(dir));
+if (!process.env.VERCEL && frontendDir) {
     app.use(express.static(frontendDir));
 }
 
